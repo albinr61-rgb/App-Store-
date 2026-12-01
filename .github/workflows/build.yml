@@ -1,1 +1,390 @@
+name: Build My Store APK
 
+# Indha oru file mattum repo la .github/workflows/build.yml nu vechaa podhum.
+# Push pannina automatic ah APK build aagi Releases la varum.
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.9
+
+      - name: Generate Android project
+        run: |
+          mkdir -p app/src/main/java/com/myapp/store
+          mkdir -p app/src/main/res/xml
+          mkdir -p app/src/main/res/drawable
+
+          cat > settings.gradle <<'EOF'
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "MyStore"
+          include ':app'
+          EOF
+
+          cat > build.gradle <<'EOF'
+          plugins {
+              id 'com.android.application' version '8.5.2' apply false
+          }
+          EOF
+
+          cat > gradle.properties <<'EOF'
+          org.gradle.jvmargs=-Xmx2g
+          android.useAndroidX=true
+          EOF
+
+          cat > app/build.gradle <<'EOF'
+          plugins {
+              id 'com.android.application'
+          }
+          android {
+              namespace 'com.myapp.store'
+              compileSdk 34
+              defaultConfig {
+                  applicationId "com.myapp.store"
+                  minSdk 24
+                  targetSdk 34
+                  versionCode 1
+                  versionName "1.0"
+              }
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+          }
+          dependencies {
+              implementation 'androidx.core:core:1.12.0'
+          }
+          EOF
+
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+              <application
+                  android:label="My Store"
+                  android:icon="@drawable/ic_launcher"
+                  android:theme="@android:style/Theme.Material.Light.NoActionBar">
+                  <activity android:name=".MainActivity" android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+                  <provider
+                      android:name="androidx.core.content.FileProvider"
+                      android:authorities="${applicationId}.provider"
+                      android:exported="false"
+                      android:grantUriPermissions="true">
+                      <meta-data
+                          android:name="android.support.FILE_PROVIDER_PATHS"
+                          android:resource="@xml/file_paths" />
+                  </provider>
+              </application>
+          </manifest>
+          EOF
+
+          cat > app/src/main/res/xml/file_paths.xml <<'EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <paths>
+              <files-path name="apks" path="apks/" />
+          </paths>
+          EOF
+
+          cat > app/src/main/res/drawable/ic_launcher.xml <<'EOF'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp"
+              android:height="108dp"
+              android:viewportWidth="108"
+              android:viewportHeight="108">
+              <path android:fillColor="#01875F" android:pathData="M0,0h108v108h-108z" />
+              <path android:fillColor="#FFFFFF" android:pathData="M38,30L38,78L80,54Z" />
+          </vector>
+          EOF
+
+          cat > app/src/main/java/com/myapp/store/MainActivity.java <<'EOF'
+          package com.myapp.store;
+
+          import android.app.Activity;
+          import android.app.AlertDialog;
+          import android.content.Intent;
+          import android.content.pm.PackageInfo;
+          import android.content.pm.PackageManager;
+          import android.graphics.Color;
+          import android.graphics.Typeface;
+          import android.graphics.drawable.GradientDrawable;
+          import android.net.Uri;
+          import android.os.Build;
+          import android.os.Bundle;
+          import android.provider.Settings;
+          import android.text.Editable;
+          import android.text.TextWatcher;
+          import android.view.Gravity;
+          import android.view.View;
+          import android.widget.Button;
+          import android.widget.EditText;
+          import android.widget.ImageView;
+          import android.widget.LinearLayout;
+          import android.widget.ScrollView;
+          import android.widget.TextView;
+          import android.widget.Toast;
+          import androidx.core.content.FileProvider;
+          import java.io.File;
+          import java.io.FileOutputStream;
+          import java.io.InputStream;
+          import java.io.OutputStream;
+          import java.util.Arrays;
+          import java.util.Comparator;
+
+          public class MainActivity extends Activity {
+              private static final int PICK = 1;
+              private File dir;
+              private LinearLayout list;
+              private String query = "";
+
+              private int dp(int v) {
+                  return (int) (v * getResources().getDisplayMetrics().density);
+              }
+
+              @Override
+              protected void onCreate(Bundle b) {
+                  super.onCreate(b);
+                  dir = new File(getFilesDir(), "apks");
+                  dir.mkdirs();
+
+                  LinearLayout root = new LinearLayout(this);
+                  root.setOrientation(LinearLayout.VERTICAL);
+                  root.setBackgroundColor(Color.parseColor("#F1F3F4"));
+
+                  TextView title = new TextView(this);
+                  title.setText("My Store");
+                  title.setTextSize(22);
+                  title.setTypeface(null, Typeface.BOLD);
+                  title.setTextColor(Color.WHITE);
+                  title.setBackgroundColor(Color.parseColor("#01875F"));
+                  title.setPadding(dp(16), dp(32), dp(16), dp(16));
+                  root.addView(title);
+
+                  EditText search = new EditText(this);
+                  search.setHint("Search apps");
+                  search.setSingleLine(true);
+                  search.setBackgroundColor(Color.WHITE);
+                  search.setPadding(dp(16), dp(12), dp(16), dp(12));
+                  search.addTextChangedListener(new TextWatcher() {
+                      public void beforeTextChanged(CharSequence s, int a, int c, int d) {}
+                      public void onTextChanged(CharSequence s, int a, int c, int d) {}
+                      public void afterTextChanged(Editable e) {
+                          query = e.toString().trim().toLowerCase();
+                          refresh();
+                      }
+                  });
+                  root.addView(search);
+
+                  ScrollView sv = new ScrollView(this);
+                  list = new LinearLayout(this);
+                  list.setOrientation(LinearLayout.VERTICAL);
+                  list.setPadding(dp(8), dp(8), dp(8), dp(8));
+                  sv.addView(list);
+                  root.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1f));
+
+                  Button add = new Button(this);
+                  add.setText("+ Upload APK");
+                  add.setOnClickListener(v -> {
+                      Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                      i.setType("*/*");
+                      i.addCategory(Intent.CATEGORY_OPENABLE);
+                      startActivityForResult(i, PICK);
+                  });
+                  root.addView(add, new LinearLayout.LayoutParams(-1, -2));
+
+                  setContentView(root);
+                  refresh();
+              }
+
+              private void refresh() {
+                  list.removeAllViews();
+                  File[] files = dir.listFiles((d, n) -> n.endsWith(".apk"));
+                  if (files == null) files = new File[0];
+                  Arrays.sort(files, new Comparator<File>() {
+                      public int compare(File a, File b) {
+                          return Long.compare(b.lastModified(), a.lastModified());
+                      }
+                  });
+                  PackageManager pm = getPackageManager();
+                  int shown = 0;
+                  for (final File f : files) {
+                      PackageInfo pi = pm.getPackageArchiveInfo(f.getAbsolutePath(), 0);
+                      if (pi == null || pi.applicationInfo == null) {
+                          f.delete();
+                          continue;
+                      }
+                      pi.applicationInfo.sourceDir = f.getAbsolutePath();
+                      pi.applicationInfo.publicSourceDir = f.getAbsolutePath();
+                      String name = String.valueOf(pi.applicationInfo.loadLabel(pm));
+                      if (!query.isEmpty() && !name.toLowerCase().contains(query)) continue;
+                      shown++;
+
+                      LinearLayout row = new LinearLayout(this);
+                      row.setOrientation(LinearLayout.HORIZONTAL);
+                      row.setGravity(Gravity.CENTER_VERTICAL);
+                      row.setPadding(dp(12), dp(12), dp(12), dp(12));
+                      GradientDrawable bg = new GradientDrawable();
+                      bg.setColor(Color.WHITE);
+                      bg.setCornerRadius(dp(12));
+                      row.setBackground(bg);
+                      LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(-1, -2);
+                      rp.setMargins(0, 0, 0, dp(8));
+                      row.setLayoutParams(rp);
+
+                      ImageView icon = new ImageView(this);
+                      icon.setImageDrawable(pi.applicationInfo.loadIcon(pm));
+                      row.addView(icon, new LinearLayout.LayoutParams(dp(56), dp(56)));
+
+                      LinearLayout col = new LinearLayout(this);
+                      col.setOrientation(LinearLayout.VERTICAL);
+                      col.setPadding(dp(12), 0, dp(8), 0);
+                      TextView n = new TextView(this);
+                      n.setText(name);
+                      n.setTextSize(16);
+                      n.setTypeface(null, Typeface.BOLD);
+                      n.setTextColor(Color.parseColor("#202124"));
+                      TextView sub = new TextView(this);
+                      double mb = f.length() / 1048576.0;
+                      sub.setText("v" + pi.versionName + "  \u2022  " + String.format("%.1f MB", mb));
+                      sub.setTextSize(12);
+                      sub.setTextColor(Color.GRAY);
+                      col.addView(n);
+                      col.addView(sub);
+                      row.addView(col, new LinearLayout.LayoutParams(0, -2, 1f));
+
+                      Button install = new Button(this);
+                      install.setText("Install");
+                      install.setOnClickListener(v -> install(f));
+                      row.addView(install, new LinearLayout.LayoutParams(-2, -2));
+
+                      final String delName = name;
+                      row.setOnLongClickListener(v -> {
+                          new AlertDialog.Builder(this)
+                              .setTitle("Delete " + delName + "?")
+                              .setPositiveButton("Delete", (d, w) -> {
+                                  f.delete();
+                                  refresh();
+                              })
+                              .setNegativeButton("Cancel", null)
+                              .show();
+                          return true;
+                      });
+                      list.addView(row);
+                  }
+                  if (shown == 0) {
+                      TextView empty = new TextView(this);
+                      empty.setText("No apps yet.\nTap \"+ Upload APK\" to add one.");
+                      empty.setGravity(Gravity.CENTER);
+                      empty.setTextColor(Color.GRAY);
+                      empty.setPadding(0, dp(48), 0, 0);
+                      list.addView(empty);
+                  }
+              }
+
+              private void install(File f) {
+                  if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
+                      Toast.makeText(this, "Allow 'Install unknown apps' for My Store, then tap Install again", Toast.LENGTH_LONG).show();
+                      startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                              Uri.parse("package:" + getPackageName())));
+                      return;
+                  }
+                  Uri u = FileProvider.getUriForFile(this, getPackageName() + ".provider", f);
+                  Intent i = new Intent(Intent.ACTION_VIEW);
+                  i.setDataAndType(u, "application/vnd.android.package-archive");
+                  i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                  startActivity(i);
+              }
+
+              @Override
+              protected void onActivityResult(int req, int res, Intent data) {
+                  super.onActivityResult(req, res, data);
+                  if (req != PICK || res != RESULT_OK || data == null || data.getData() == null) return;
+                  final Uri uri = data.getData();
+                  Toast.makeText(this, "Uploading...", Toast.LENGTH_SHORT).show();
+                  new Thread(() -> {
+                      final String msg = importApk(uri);
+                      runOnUiThread(() -> {
+                          Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
+                          refresh();
+                      });
+                  }).start();
+              }
+
+              private String importApk(Uri uri) {
+                  File out = new File(dir, System.currentTimeMillis() + ".apk");
+                  try (InputStream in = getContentResolver().openInputStream(uri);
+                       OutputStream os = new FileOutputStream(out)) {
+                      byte[] buf = new byte[65536];
+                      int n;
+                      while ((n = in.read(buf)) > 0) os.write(buf, 0, n);
+                  } catch (Exception e) {
+                      out.delete();
+                      return "Upload failed";
+                  }
+                  PackageManager pm = getPackageManager();
+                  PackageInfo pi = pm.getPackageArchiveInfo(out.getAbsolutePath(), 0);
+                  if (pi == null) {
+                      out.delete();
+                      return "Not a valid APK";
+                  }
+                  File[] old = dir.listFiles((d, n) -> n.endsWith(".apk"));
+                  if (old != null) {
+                      for (File o : old) {
+                          if (o.equals(out)) continue;
+                          PackageInfo oi = pm.getPackageArchiveInfo(o.getAbsolutePath(), 0);
+                          if (oi != null && oi.packageName.equals(pi.packageName)) o.delete();
+                      }
+                  }
+                  return "App added";
+              }
+          }
+          EOF
+
+      - name: Build debug APK
+        run: gradle assembleDebug --no-daemon
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MyStore-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Publish release (direct APK download)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk MyStore.apk
+          gh release create "v${{ github.run_number }}" MyStore.apk --title "My Store v${{ github.run_number }}" --notes "Auto-built APK"
