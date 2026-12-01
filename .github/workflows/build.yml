@@ -133,14 +133,20 @@ jobs:
           </vector>
           EOF
 
-          cat > app/src/main/java/com/myapp/store/Config.java <<'EOF'
+      - name: Generate Config
+        env:
+          REPO_NAME: ${{ github.repository }}
+        run: |
+          cat > app/src/main/java/com/myapp/store/Config.java <<EOF
           package com.myapp.store;
 
           public class Config {
-              public static final String REPO = "${{ github.repository }}";
+              public static final String REPO = "$REPO_NAME";
           }
           EOF
 
+      - name: Generate MainActivity (part 1)
+        run: |
           cat > app/src/main/java/com/myapp/store/MainActivity.java <<'EOF'
           package com.myapp.store;
 
@@ -530,6 +536,11 @@ jobs:
                   }).start();
               }
 
+          EOF
+
+      - name: Generate MainActivity (part 2)
+        run: |
+          cat >> app/src/main/java/com/myapp/store/MainActivity.java <<'EOF'
               // ---------- install ----------
 
               private void download(final Item it, final Button btn) {
