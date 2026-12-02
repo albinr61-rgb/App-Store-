@@ -28,6 +28,8 @@ jobs:
           gradle-version: 8.9
 
       - name: Generate Android project
+        env:
+          REPO: ${{ github.repository }}
         run: |
           mkdir -p app/src/main/java/com/myapp/store
           mkdir -p app/src/main/res/xml
@@ -133,20 +135,16 @@ jobs:
           </vector>
           EOF
 
-      - name: Generate Config
-        env:
-          REPO_NAME: ${{ github.repository }}
-        run: |
-          cat > app/src/main/java/com/myapp/store/Config.java <<EOF
+          cat > app/src/main/java/com/myapp/store/Config.java <<'EOF'
           package com.myapp.store;
 
           public class Config {
-              public static final String REPO = "$REPO_NAME";
+              public static final String REPO = "__REPO__";
           }
           EOF
 
-      - name: Generate MainActivity (part 1)
-        run: |
+          sed -i "s|__REPO__|$REPO|" app/src/main/java/com/myapp/store/Config.java
+
           cat > app/src/main/java/com/myapp/store/MainActivity.java <<'EOF'
           package com.myapp.store;
 
@@ -218,6 +216,14 @@ jobs:
 
               private int dp(int v) {
                   return (int) (v * getResources().getDisplayMetrics().density);
+              }
+
+              private void showError(final String s) {
+                  runOnUiThread(() -> new AlertDialog.Builder(this)
+                      .setTitle("Error")
+                      .setMessage(s)
+                      .setPositiveButton("OK", null)
+                      .show());
               }
 
               private void toast(final String s) {
@@ -347,7 +353,10 @@ jobs:
                       c.getOutputStream().write(body.getBytes("UTF-8"));
                   }
                   int code = c.getResponseCode();
-                  if (code == 404) return null;
+                  if (code == 404) {
+                      if (method.equals("GET")) return null;
+                      throw new Exception("HTTP 404 - token-க்கு repo access இல்லை அல்லது token தவறு. Repo: " + Config.REPO);
+                  }
                   String s = read(code >= 400 ? c.getErrorStream() : c.getInputStream());
                   if (code >= 400) throw new Exception("HTTP " + code + " " + s);
                   return s;
@@ -536,11 +545,6 @@ jobs:
                   }).start();
               }
 
-          EOF
-
-      - name: Generate MainActivity (part 2)
-        run: |
-          cat >> app/src/main/java/com/myapp/store/MainActivity.java <<'EOF'
               // ---------- install ----------
 
               private void download(final Item it, final Button btn) {
@@ -687,7 +691,7 @@ jobs:
                           toast("Uploaded: " + name);
                           runOnUiThread(this::loadCatalog);
                       } catch (Exception e) {
-                          toast("Upload failed: " + e.getMessage());
+                          showError("Upload failed: " + e);
                       }
                   }).start();
               }
@@ -700,7 +704,7 @@ jobs:
                           toast("Deleted");
                           runOnUiThread(this::loadCatalog);
                       } catch (Exception e) {
-                          toast("Delete failed: " + e.getMessage());
+                          showError("Delete failed: " + e);
                       }
                   }).start();
               }
