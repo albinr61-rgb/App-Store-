@@ -76,8 +76,24 @@ jobs:
                   applicationId "com.myapp.store"
                   minSdk 24
                   targetSdk 34
-                  versionCode 3
-                  versionName "3.0"
+                  versionCode Integer.parseInt(System.getenv('RUN_NUMBER') ?: '1')
+                  versionName '3.0.' + (System.getenv('RUN_NUMBER') ?: '0')
+              }
+              def ks = file('store.jks')
+              if (ks.exists()) {
+                  signingConfigs {
+                      mystore {
+                          storeFile ks
+                          storePassword 'mystore123'
+                          keyAlias 'mystore'
+                          keyPassword 'mystore123'
+                      }
+                  }
+                  buildTypes {
+                      debug {
+                          signingConfig signingConfigs.mystore
+                      }
+                  }
               }
               compileOptions {
                   sourceCompatibility JavaVersion.VERSION_17
@@ -566,6 +582,8 @@ jobs:
                       } catch (Exception e) {
                           st = "Error: " + e.getMessage();
                       }
+                      Item self = Updater.fetchSelf(getApplicationContext(), token);
+                      if (self != null) out.add(0, self);
                       final String fst = st;
                       runOnUiThread(() -> {
                           items.clear();
@@ -658,7 +676,7 @@ jobs:
                   row.addView(install, new LinearLayout.LayoutParams(-2, -2));
 
                   row.setOnLongClickListener(v -> {
-                      if (token.isEmpty()) return false;
+                      if (token.isEmpty() || it.pkg.equals(getPackageName())) return false;
                       new AlertDialog.Builder(this)
                           .setTitle("Delete " + it.name + "?")
                           .setPositiveButton("Delete", (d, w) -> deleteApp(it))
@@ -951,6 +969,52 @@ jobs:
                   return out;
               }
 
+              static MainActivity.Item fetchSelf(Context c, String token) {
+                  try {
+                      HttpURLConnection h = (HttpURLConnection) new URL(
+                              "https://api.github.com/repos/" + Config.REPO + "/releases?per_page=30").openConnection();
+                      h.setConnectTimeout(15000);
+                      h.setReadTimeout(30000);
+                      h.setRequestProperty("Accept", "application/vnd.github+json");
+                      if (token != null && !token.isEmpty()) h.setRequestProperty("Authorization", "Bearer " + token);
+                      if (h.getResponseCode() != 200) return null;
+                      ByteArrayOutputStream bo = new ByteArrayOutputStream();
+                      try (InputStream in = h.getInputStream()) {
+                          copy(in, bo);
+                      }
+                      JSONArray rs = new JSONArray(bo.toString("UTF-8"));
+                      long best = -1;
+                      JSONObject bestRel = null;
+                      for (int i = 0; i < rs.length(); i++) {
+                          JSONObject r = rs.getJSONObject(i);
+                          String tag = r.optString("tag_name", "");
+                          if (!tag.matches("v\\d+")) continue;
+                          long n = Long.parseLong(tag.substring(1));
+                          if (n > best) {
+                              best = n;
+                              bestRel = r;
+                          }
+                      }
+                      if (bestRel == null) return null;
+                      JSONArray as = bestRel.getJSONArray("assets");
+                      for (int i = 0; i < as.length(); i++) {
+                          JSONObject a = as.getJSONObject(i);
+                          if (!"MyStore.apk".equals(a.getString("name"))) continue;
+                          MainActivity.Item it = new MainActivity.Item();
+                          it.pkg = c.getPackageName();
+                          it.name = "My Store (இந்த ஆப்)";
+                          it.version = "";
+                          it.desc = "My Store-ன் புதிய version";
+                          it.code = best;
+                          it.apkUrl = a.getString("browser_download_url");
+                          it.size = a.getLong("size");
+                          return it;
+                      }
+                  } catch (Exception ignored) {
+                  }
+                  return null;
+              }
+
               static File download(Context c, MainActivity.Item it) throws Exception {
                   File dir = new File(c.getFilesDir(), "apks");
                   dir.mkdirs();
@@ -1000,7 +1064,10 @@ jobs:
                   if (!RUNNING.compareAndSet(false, true)) return;
                   try {
                       if (Build.VERSION.SDK_INT >= 26 && !c.getPackageManager().canRequestPackageInstalls()) return;
-                      for (MainActivity.Item it : fetch(p.getString("token", ""))) {
+                      List<MainActivity.Item> all = fetch(p.getString("token", ""));
+                      MainActivity.Item self = fetchSelf(c, p.getString("token", ""));
+                      if (self != null) all.add(self);
+                      for (MainActivity.Item it : all) {
                           PackageInfo inst;
                           try {
                               inst = c.getPackageManager().getPackageInfo(it.pkg, 0);
@@ -1128,7 +1195,20 @@ jobs:
           }
           EOF
 
+      - name: Prepare signing key
+        env:
+          KS: ${{ secrets.KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KS" ]; then
+            echo "$KS" | base64 -d > app/store.jks
+            echo "Using fixed signing key"
+          else
+            echo "::warning::KEYSTORE_B64 secret illai - random debug key use aagum (update-ku uninstall thevai)"
+          fi
+
       - name: Build debug APK
+        env:
+          RUN_NUMBER: ${{ github.run_number }}
         run: gradle assembleDebug --no-daemon
 
       - uses: actions/upload-artifact@v4
