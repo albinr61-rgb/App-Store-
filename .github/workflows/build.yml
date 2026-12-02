@@ -215,6 +215,9 @@ jobs:
               }
 
               static volatile boolean visible = false;
+              static volatile MainActivity current;
+              private boolean showUpdates = false;
+              private TextView tabAll, tabUpd;
               private LinearLayout list;
               private Button uploadBtn;
               private TextView autoBtn;
@@ -283,6 +286,15 @@ jobs:
                   });
                   root.addView(search);
 
+                  LinearLayout tabs = new LinearLayout(this);
+                  tabs.setOrientation(LinearLayout.HORIZONTAL);
+                  tabs.setBackgroundColor(Color.WHITE);
+                  tabAll = tab(false);
+                  tabUpd = tab(true);
+                  tabs.addView(tabAll, new LinearLayout.LayoutParams(0, -2, 1f));
+                  tabs.addView(tabUpd, new LinearLayout.LayoutParams(0, -2, 1f));
+                  root.addView(tabs);
+
                   ScrollView sv = new ScrollView(this);
                   list = new LinearLayout(this);
                   list.setOrientation(LinearLayout.VERTICAL);
@@ -314,6 +326,7 @@ jobs:
               protected void onResume() {
                   super.onResume();
                   visible = true;
+                  current = this;
                   if (list != null) render();
               }
 
@@ -321,6 +334,47 @@ jobs:
               protected void onPause() {
                   super.onPause();
                   visible = false;
+                  current = null;
+              }
+
+              static void refresh() {
+                  final MainActivity a = current;
+                  if (a != null) {
+                      a.runOnUiThread(() -> {
+                          if (a.list != null) a.render();
+                      });
+                  }
+              }
+
+              private TextView tab(final boolean updates) {
+                  TextView t = new TextView(this);
+                  t.setGravity(Gravity.CENTER);
+                  t.setTextSize(14);
+                  t.setTypeface(null, Typeface.BOLD);
+                  t.setPadding(0, dp(12), 0, dp(12));
+                  t.setOnClickListener(v -> {
+                      showUpdates = updates;
+                      render();
+                  });
+                  return t;
+              }
+
+              private boolean hasUpdate(Item it) {
+                  PackageInfo i = installed(it.pkg);
+                  return i != null && Updater.needsUpdate(it, i);
+              }
+
+              private void updateTabs(int upd) {
+                  if (tabAll == null || tabUpd == null) return;
+                  int green = Color.parseColor("#01875F");
+                  int gray = Color.parseColor("#5F6368");
+                  int orange = Color.parseColor("#E8710A");
+                  tabAll.setText("All apps");
+                  tabUpd.setText(upd > 0 ? "Updates (" + upd + ")" : "Updates");
+                  tabAll.setTextColor(showUpdates ? gray : green);
+                  tabUpd.setTextColor(showUpdates ? green : (upd > 0 ? orange : gray));
+                  tabAll.setBackgroundColor(showUpdates ? Color.WHITE : Color.parseColor("#E6F4EA"));
+                  tabUpd.setBackgroundColor(showUpdates ? Color.parseColor("#E6F4EA") : Color.WHITE);
               }
 
               private String autoLabel() {
@@ -524,15 +578,22 @@ jobs:
 
               private void render() {
                   list.removeAllViews();
+                  int upd = 0;
+                  for (Item x : items) {
+                      if (hasUpdate(x)) upd++;
+                  }
+                  updateTabs(upd);
                   int shown = 0;
                   for (final Item it : items) {
                       if (!query.isEmpty() && !it.name.toLowerCase().contains(query)) continue;
+                      if (showUpdates && !hasUpdate(it)) continue;
                       shown++;
                       list.addView(row(it));
                   }
                   if (shown == 0) {
                       TextView empty = new TextView(this);
-                      empty.setText(items.isEmpty() ? status : "No match");
+                      empty.setText(items.isEmpty() ? status
+                              : (showUpdates ? "எல்லா ஆப்களும் latest ✓" : "No match"));
                       empty.setGravity(Gravity.CENTER);
                       empty.setTextColor(Color.GRAY);
                       empty.setPadding(dp(16), dp(48), dp(16), 0);
@@ -1011,7 +1072,9 @@ jobs:
                                   PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
                           Updater.notify(c, "My Store", "Update தயார். தொட்டு உறுதிப்படுத்தவும்", pi);
                       }
-                  } else if (st != PackageInstaller.STATUS_SUCCESS) {
+                  } else if (st == PackageInstaller.STATUS_SUCCESS) {
+                      MainActivity.refresh();
+                  } else {
                       String m = i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
                       Updater.notify(c, "My Store", "Install failed: " + (m == null ? "unknown" : m), null);
                   }
