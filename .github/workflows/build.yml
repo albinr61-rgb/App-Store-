@@ -652,6 +652,16 @@ jobs:
                   sub.setTextSize(12);
                   sub.setTextColor(Color.GRAY);
                   col.addView(sub);
+                  PackageInfo inst0 = installed(it.pkg);
+                  if (inst0 != null && !it.pkg.equals(getPackageName()) && Updater.installedIsNewer(it, inst0)) {
+                      TextView warn = new TextView(this);
+                      warn.setText("\u26A0 Store-ல் பழைய version உள்ளது. உங்கள் போனில் v"
+                              + inst0.versionName + " உள்ளது"
+                              + (token.isEmpty() ? "" : " - புதியதை upload செய்யவும்"));
+                      warn.setTextSize(12);
+                      warn.setTextColor(Color.parseColor("#E8710A"));
+                      col.addView(warn);
+                  }
                   if (!it.desc.isEmpty()) {
                       TextView d = new TextView(this);
                       d.setText(it.desc);
@@ -918,6 +928,10 @@ jobs:
 
               static long codeOf(PackageInfo p) {
                   return Build.VERSION.SDK_INT >= 28 ? p.getLongVersionCode() : p.versionCode;
+              }
+
+              static boolean installedIsNewer(MainActivity.Item it, PackageInfo inst) {
+                  return it.code >= 0 && codeOf(inst) > it.code;
               }
 
               static boolean needsUpdate(MainActivity.Item it, PackageInfo inst) {
